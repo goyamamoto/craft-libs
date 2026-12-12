@@ -364,8 +364,11 @@ impl Host for ViewportHost {
         window_rules.dismiss.outside = Outside::Keep;
         let title = env.view().resolve(&self.title);
         // Without a spec, a modal fallback is a dialog window and anything else a tool window. The size limits,
-        // the position and the resizability are the fallback overlay's, whichever form the container takes.
-        let by_rank = || if self.overlay.rank.is_modal() { WindowSpec::dialog() } else { WindowSpec::tool() };
+        // the position and the resizability are the fallback overlay's, whichever form the container takes. Either
+        // way the fallback draws its own title row with its close action, so its window takes the tool frame: on
+        // macOS a dialog window's traffic lights sat over that title.
+        let by_rank =
+            || if self.overlay.rank.is_modal() { WindowSpec::dialog().kind(craft_host::target::WindowKind::Tool) } else { WindowSpec::tool() };
         let spec = self.spec.clone().unwrap_or_else(by_rank);
         let placed = self.overlay.placed;
         let full_window = self.overlay.is_full_window();

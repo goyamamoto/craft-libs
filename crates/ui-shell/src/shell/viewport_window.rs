@@ -131,7 +131,8 @@ impl ViewportWindow {
             }
             ViewportWindowKind::Tool if opens_over_full_screen => {
                 // The window a viewport mount opens by its rank: a dialog window for an app-modal one, else a tool window.
-                let spec = if modal.is_some() { WindowSpec::dialog() } else { WindowSpec::tool() };
+                // Its title row is the dialog's own, so its window takes the tool frame (no traffic lights over it).
+                let spec = if modal.is_some() { WindowSpec::dialog().kind(craft_host::target::WindowKind::Tool) } else { WindowSpec::tool() };
                 dialog.viewport_with(spec.over_full_screen(true))
             }
             ViewportWindowKind::Tool => dialog.viewport(),
