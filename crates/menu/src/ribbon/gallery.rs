@@ -555,8 +555,8 @@ impl Component for GalleryTile<'_> {
             let two_lines = rect.height() + 0.5 >= 2.0 * line;
             // A Japanese or Chinese name, which has no spaces, breaks where its two halves fit and the break keeps
             // the line-break rules (no line starts with ー or a small kana); where no such break fits, anywhere, since
-            // two lines read better than its first character. A name with spaces breaks at them. A single Latin word
-            // elides rather than split.
+            // two lines read better than its first character. A name with spaces breaks at them when each word fits a
+            // line. A Latin word too wide for a line elides rather than split.
             let text = name.as_str();
             let unspaced = text.chars().any(unspaced_script) && !text.contains(' ');
             let split = (two_lines && unspaced && !fits(text)).then(|| unspaced_break(text, &fits)).flatten();
@@ -564,7 +564,8 @@ impl Component for GalleryTile<'_> {
                 Some(lines) => TextRun::new(lines).role(CAPTION).color(run_color(self.selected, cx.style)).align(HAlign::Center),
                 None => {
                     let wrapped = draw.layout(&run.clone().wrap(Wrap::Wrap), rect.width()).size().y;
-                    let wraps = two_lines && (unspaced || text.contains(' ')) && wrapped <= 2.0 * line + 0.5;
+                    let spaced = text.contains(' ') && text.split(' ').all(&fits);
+                    let wraps = two_lines && (unspaced || spaced) && wrapped <= 2.0 * line + 0.5;
                     run.wrap(if wraps { Wrap::Wrap } else { Wrap::Elide })
                 }
             };

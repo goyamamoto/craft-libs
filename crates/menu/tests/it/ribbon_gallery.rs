@@ -353,4 +353,6 @@ fn a_caption_wider_than_its_tile_wraps_onto_a_second_line() {
     // A single Latin word is not split: it elides.
     let (_, word) = rect_of("Meadowlands");
     assert!(word.height() < 1.5 * line.height(), "a single word too wide elides on one line: {word:?} against {line:?}");
+    let (_, words) = rect_of("Meadowlands 2");
+    assert!(words.height() < 1.5 * line.height(), "a name whose word is too wide elides rather than split it: {words:?}");
 }
