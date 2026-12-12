@@ -143,7 +143,8 @@ pub enum NumberStyle {
     ArabicAbjad,
     /// Hebrew letters.
     HebrewLetters,
-    /// Circled numbers, saturating at twenty.
+    /// Circled numbers: ① to ⑳, then on through Unicode's other circled numbers, ㉑ to ㉟
+    /// and ㊱ to ㊿, so long lists don't repeat a label; past fifty, the plain number.
     Circled,
     /// White circled numbers cycling through one to ten.
     CircledWhite,
@@ -211,7 +212,7 @@ impl NumberStyle {
             NumberStyle::ArabicLetters => alphabet("ابتثجحخدذرزسشصضطظعغفقكلمنهوي", n, 50),
             NumberStyle::ArabicAbjad => alphabet("ابجدهوزحطيكلمنسعفصقرشتثخذضظغ", n, 50),
             NumberStyle::HebrewLetters => alphabet("אבגדהוזחטיכלמנסעפצקרשת", n, 50),
-            NumberStyle::Circled => circled(0x2460, n.saturating_sub(1).min(19), n),
+            NumberStyle::Circled => circled_number(n),
             NumberStyle::CircledWhite => circled(0x2460, n.saturating_sub(1) % 10, n),
             NumberStyle::CircledBlack => circled(0x2776, n.saturating_sub(1) % 10, n),
         }
@@ -379,6 +380,17 @@ fn alphabet(letters: &str, n: u32, limit: u32) -> String {
 
 fn digits_in(n: u32, zero: char) -> String {
     n.to_string().chars().map(|d| d.to_digit(10).and_then(|v| char::from_u32(zero as u32 + v)).unwrap_or(d)).collect()
+}
+
+/// `n` in a circle: ① to ⑳ (U+2460–2473), ㉑ to ㉟ (U+3251–325F), ㊱ to ㊿ (U+32B1–32BF); past
+/// fifty, where no circled form exists, the plain number.
+fn circled_number(n: u32) -> String {
+    match n {
+        0..=20 => circled(0x2460, n.saturating_sub(1), n),
+        21..=35 => circled(0x3251, n - 21, n),
+        36..=50 => circled(0x32B1, n - 36, n),
+        _ => n.to_string(),
+    }
 }
 
 fn circled(first: u32, offset: u32, n: u32) -> String {

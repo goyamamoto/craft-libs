@@ -75,6 +75,10 @@ fn autonumber_schemes_follow_powerpoint() {
     assert!(autonum("thaiAlphaPeriod", 1).ends_with(&autonum("thaiAlphaPeriod", 0)));
     assert_eq!(autonum("circleNumWdWhitePlain", 13), autonum("circleNumWdWhitePlain", 3));
     assert_eq!(autonum("circleNumWdBlackPlain", 12), autonum("circleNumWdBlackPlain", 2));
-    assert_eq!(autonum("circleNumDbPlain", u32::MAX), autonum("circleNumDbPlain", 20));
+    // Circled numbers go on past twenty through Unicode's other circled forms, then plain.
+    assert_ne!(autonum("circleNumDbPlain", 21), autonum("circleNumDbPlain", 20));
+    assert_ne!(autonum("circleNumDbPlain", 50), autonum("circleNumDbPlain", 36));
+    assert_eq!(autonum("circleNumDbPlain", 51), "51");
+    assert_eq!(autonum("circleNumDbPlain", u32::MAX), u32::MAX.to_string());
     assert_ne!(autonum("circleNumDbPlain", 13), autonum("circleNumWdWhitePlain", 13));
 }
