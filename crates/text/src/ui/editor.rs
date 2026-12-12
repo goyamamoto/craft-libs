@@ -38,7 +38,7 @@ use craft_ui::contract::{
     MeasureCx, Outcome, PaintUi, PartsCx, Pointer as _, Props as _, Remember as _, Role,
 };
 use craft_ui::fonts::{FaceBytes, FaceState};
-use craft_ui::primitives::{EditorLine, EditorPurpose, EditorRun, EditorState, PaintShape, StrokeWidth};
+use craft_ui::primitives::{EditorLine, EditorPurpose, EditorRun, EditorState, EditorSurrounding, PaintShape, StrokeWidth};
 use craft_ui::runtime::commands::ClipItem;
 use craft_ui::runtime::env::Label;
 use craft_ui::runtime::focus::{FocusPolicy, KeyUse};
@@ -1072,6 +1072,19 @@ impl Component for TextEditor<'_> {
         state.selection = (!range.is_empty()).then(|| {
             (text_pos(&host_lines, selection.anchor.min(chars), CaretAffinity::Downstream), text_pos(&host_lines, caret_at, selection.affinity))
         });
+        // The committed text around the caret, which an input method reads to reconvert committed text and to give
+        // live conversion its context: the host's text with the marked text taken out and the caret where it stood.
+        // The runtime copies only a bounded window of it.
+        let text = self.host.text();
+        let byte = |at: usize| text.char_indices().nth(at).map_or(text.len(), |(byte, _)| byte);
+        let (committed, cursor, anchor) = match session.preedit.clone().filter(|marked| marked.end <= chars) {
+            Some(marked) => {
+                let (start, end) = (byte(marked.start), byte(marked.end));
+                (std::borrow::Cow::Owned(format!("{}{}", &text[..start], &text[end..])), start, start)
+            }
+            None => (std::borrow::Cow::Borrowed(text), byte(caret_at), byte(selection.anchor.min(chars))),
+        };
+        let state = state.surrounding(0, EditorSurrounding::text(&committed, cursor, anchor));
         cx.editor_state(state);
     }
 
