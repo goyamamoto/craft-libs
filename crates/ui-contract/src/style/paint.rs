@@ -179,7 +179,8 @@ pub(crate) fn marker_look(tokens: &UiTokens) -> MarkerLook {
 pub enum ScrollBarKind {
     /// The indicator of a scroll area, over the content at its edge. At rest the thumb is a thin dim line along the
     /// track's outer edge and the track is clear; under the pointer or while pressed the thumb takes the track's whole
-    /// thickness over a tinted track.
+    /// thickness over a tinted track. On macOS the bar rests hidden instead, showing while the pointer is over what it
+    /// scrolls, as the system's bars do there.
     #[default]
     Floating,
     /// The bar beside a canvas view, always shown: the thumb has the track's whole thickness in every state, on a
@@ -207,6 +208,13 @@ pub struct ScrollBarLook {
 /// The shortest a scroll bar's thumb gets along the bar, whatever the bar's kind.
 pub(crate) fn min_thumb(tokens: &UiTokens) -> f32 {
     tokens.size.handle.md * 2.0
+}
+
+/// Whether a [`ScrollBarKind::Floating`] bar hides while the pointer is away from what it scrolls, as the system's own
+/// scroll bars do on macOS (and iOS); elsewhere its thin resting thumb stays, as the system's bars do there. The
+/// edge fades still mark hidden content while it hides.
+pub(crate) fn floating_bar_rests_hidden(ctx: &egui::Context) -> bool {
+    matches!(ctx.os(), egui::os::OperatingSystem::Mac | egui::os::OperatingSystem::IOS)
 }
 
 pub(crate) fn scroll_bar_look(tokens: &UiTokens) -> ScrollBarLook {

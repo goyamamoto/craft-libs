@@ -787,7 +787,11 @@ impl<C: Collection> ShapeHooks<C> for ItemsHooks<'_, '_, C> {
             let background = surface_style(&env.tokens, SurfaceKind::under(own, env.surface)).fill;
             let hidden = HiddenContent::new(self.content, rect.size(), Vec2::new(self.offset_x as f32, self.offset as f32), rtl);
             ui.painter().extend(ScrollBar::fades(rect, hidden, background));
-            if self.shows_bar(rect) {
+            // Where the system's bars rest hidden, the bar shows while the pointer is over the rows or drags it.
+            let rests_hidden = crate::style::floating_bar_rests_hidden(&ctx)
+                && !cx.response.contains_pointer()
+                && !cx.core.part_if_declared(SCROLL).is_some_and(|track| track.pressed());
+            if self.shows_bar(rect) && !rests_hidden {
                 let track = bar_track(rect, look.thickness, rtl);
                 let content = f64::from(self.content.y);
                 let span = ScrollSpan::new(0.0..content, self.offset..self.offset + f64::from(rect.height()));

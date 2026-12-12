@@ -78,3 +78,34 @@ fn an_overlay_bar_at_rest_shows_in_the_end_padding_while_the_pointer_is_away() {
         assert!(paints_in(&away, end_band(direction, content)), "{direction:?}: the bar shows in the end padding while the pointer is away");
     }
 }
+
+/// The end edge of the container, where a plain bar lies over the content.
+fn end_edge(direction: Direction) -> Rect {
+    const EDGE: f32 = 16.0;
+    match direction {
+        Direction::Rtl => Rect::from_x_y_ranges(AT.min.x..=AT.min.x + EDGE, AT.y_range()),
+        _ => Rect::from_x_y_ranges(AT.max.x - EDGE..=AT.max.x, AT.y_range()),
+    }
+}
+
+#[trial]
+fn a_plain_bar_rests_hidden_where_the_systems_bars_do_and_shows_under_the_pointer() {
+    use craft_host::target::Os;
+    for (os, rests_hidden) in [(Os::Mac, true), (Os::Windows, false), (Os::Linux, false)] {
+        for direction in [Direction::Ltr, Direction::Rtl] {
+            let seen = RefCell::new(Seen::default());
+            let mut show = |ui: &mut Ui| with_env(ui, |o| o.direction = Some(direction), |ui| overlay(ui, &seen, Scroll::vertical()));
+            let mut frames = Frames::new();
+            craft_ui::testing::windows::set_os(&frames.ctx, os);
+            frames.frame(vec![pointer::moved(AWAY)], &mut show);
+            frames.idle(4, &mut show);
+            let edge = end_edge(direction);
+            let away = frames.frame_shapes(&mut show);
+            assert_eq!(!paints_in(&away, edge), rests_hidden, "{os:?} {direction:?}: whether the bar hides while the pointer is away");
+            frames.frame(vec![pointer::moved(AT.center())], &mut show);
+            frames.idle(2, &mut show);
+            let over = frames.frame_shapes(&mut show);
+            assert!(paints_in(&over, edge), "{os:?} {direction:?}: the bar shows while the pointer is over the container");
+        }
+    }
+}

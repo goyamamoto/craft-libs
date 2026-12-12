@@ -215,12 +215,14 @@ impl BodyHooks<'_> {
         }
         if let Some(view) = self.view {
             use crate::contract::Pointer as _;
-            let overlay = scroll_of(props).is_some_and(|scroll| scroll.overlay_hides_at_rest());
+            // An overlay bar rests hidden unless it shows at rest; the floating bar where the system's bars do.
+            let rests_hidden = scroll_of(props).is_some_and(|scroll| {
+                if scroll.has_overlay() { scroll.overlay_hides_at_rest() } else { crate::style::floating_bar_rests_hidden(ui.ctx()) }
+            });
             for (bar, span) in self.scroll_geometry(props, view, rtl, tokens) {
                 let overflow = span.content.end - span.content.start > span.visible.end - span.visible.start;
-                // An overlay bar shows while the pointer is over the container, or keeps the press that drags it, unless
-                // it shows at rest.
-                let hidden = overlay && !cx.response.contains_pointer() && !cx.part_if_declared(bar.key).is_some_and(|track| track.pressed());
+                // A bar that rests hidden shows while the pointer is over the container, or keeps the press that drags it.
+                let hidden = rests_hidden && !cx.response.contains_pointer() && !cx.part_if_declared(bar.key).is_some_and(|track| track.pressed());
                 if !overflow || hidden {
                     continue;
                 }

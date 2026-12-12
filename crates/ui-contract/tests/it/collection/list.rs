@@ -612,3 +612,34 @@ fn keys_the_list_takes_do_not_reach_the_app() {
     press(&mut frames, Key::E, Modifiers::COMMAND, &mut show);
     assert!(app_saw.borrow().contains(&Key::E), "a chord the list leaves reaches the app");
 }
+
+/// A list's scroll bar rests hidden where the system's bars do (macOS) and keeps its thin resting thumb elsewhere; under
+/// the pointer it shows everywhere.
+#[trial]
+fn a_list_bar_rests_hidden_where_the_systems_bars_do_and_shows_under_the_pointer() {
+    use craft_host::target::Os;
+    const EDGE: f32 = 16.0;
+    let paints_in = |shapes: &[egui::Shape], band: Rect| {
+        shapes.iter().map(egui::Shape::visual_bounding_rect).any(|bounds| bounds.is_positive() && band.expand(SAME).contains_rect(bounds))
+    };
+    for (os, rests_hidden) in [(Os::Mac, true), (Os::Windows, false), (Os::Linux, false)] {
+        let seen = Seen::default();
+        let mut frames = Frames::new();
+        craft_ui::testing::windows::set_os(&frames.ctx, os);
+        let mut show = |ui: &mut Ui| {
+            in_region(ui, Rect::from_min_size(ORIGIN, VIEW), |ui| {
+                seen.take(List::new(SelectMode::None).id_salt("bar").show_items(ui, &Count(ROWS), &mut |_, _| Row::new()));
+            });
+        };
+        frames.frame(vec![pointer::moved(Pos2::new(900.0, 900.0))], &mut show);
+        frames.idle(3, &mut show);
+        let rect = seen.rect.get();
+        let edge = Rect::from_x_y_ranges(rect.max.x - EDGE..=rect.max.x, rect.y_range());
+        let away = frames.frame_shapes(&mut show);
+        assert_eq!(!paints_in(&away, edge), rests_hidden, "{os:?}: whether the bar hides while the pointer is away");
+        frames.frame(vec![pointer::moved(rect.center())], &mut show);
+        frames.idle(2, &mut show);
+        let over = frames.frame_shapes(&mut show);
+        assert!(paints_in(&over, edge), "{os:?}: the bar shows while the pointer is over the list");
+    }
+}
