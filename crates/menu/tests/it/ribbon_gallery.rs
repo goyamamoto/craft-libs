@@ -320,3 +320,34 @@ fn a_rendered_gallery_tile_paints_a_checker_unless_it_opts_out() {
     let (with, without) = (shapes_of_rendered(false), shapes_of_rendered(true));
     assert!(with > without, "the default paints {with} shapes, the opt-out {without}: the grid is the difference");
 }
+
+/// The painted texts (with their rects) and the first tile's rect of a square captioned gallery naming its one item
+/// `name`.
+fn captioned(name: &'static str) -> (Rect, Vec<(String, Rect)>) {
+    let mut fixture = Fixture::new(move |ui| {
+        let paint = |_: &ContentPainterCx, _: Rect| {};
+        let items: Vec<GalleryItem<'_, usize>> = vec![GalleryItem { key: 0, label: Label::from(name), face: GalleryFace::Paint(&paint) }];
+        let _ = Gallery::new("Effects", &items, None).tiles(3, 3).caption(CaptionPlace::Below).show(ui);
+    });
+    fixture.settle();
+    let tile = fixture.by_label(name).map_or(Rect::NOTHING, |tile| tile.rect);
+    (tile, fixture.texts().iter().map(|run| (run.text.clone(), run.rect)).collect())
+}
+
+/// A name too wide for its tile's line wraps onto a second line inside the tile instead of eliding to its first
+/// letters (a name in a language that writes without spaces would show one character); a name that needs more than
+/// two lines still elides on one.
+#[trial]
+fn a_caption_wider_than_its_tile_wraps_onto_a_second_line() {
+    let rect_of = |name: &'static str| {
+        let (tile, texts) = captioned(name);
+        let rect = texts.iter().find(|(text, _)| text == name).map(|(_, rect)| *rect);
+        (tile, rect.unwrap_or_else(|| panic!("{name} is painted: {texts:?}")))
+    };
+    let (_, line) = rect_of("Ab");
+    let (tile, wrapped) = rect_of("Float In");
+    assert!(wrapped.height() > 1.5 * line.height(), "the wide name takes two lines: {wrapped:?} against {line:?}");
+    assert!(tile.expand(0.5).contains_rect(wrapped), "the wrapped name {wrapped:?} stays inside its tile {tile:?}");
+    let (_, long) = rect_of("A name far too long for any two lines of a gallery tile");
+    assert!(long.height() < 1.5 * line.height(), "a name past two lines elides on one: {long:?} against {line:?}");
+}

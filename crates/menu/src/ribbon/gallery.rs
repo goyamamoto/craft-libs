@@ -18,7 +18,7 @@ use craft_ui::contract::{
 use craft_ui::display::{Picture, PictureSize};
 use craft_ui::list::{ThumbAspect, ThumbSize};
 use craft_ui::primitives::textures::{Revision, ThumbSource, Thumbnails};
-use craft_ui::primitives::{ContentPainterCx, HAlign, PaintShape, TextRun};
+use craft_ui::primitives::{ContentPainterCx, HAlign, PaintShape, TextRun, Wrap};
 use craft_ui::runtime::env::Label;
 use craft_ui::runtime::focus::KeyUse;
 use craft_ui::style::{ComponentStyle, Flags, FocusLook, GlyphRole, StyleColor, StyleCx, TypeRole};
@@ -470,7 +470,7 @@ impl Component for GalleryTile<'_> {
     }
 
     /// The picture, and in a captioned gallery the gap and one caption line under it. The caption is as wide as the
-    /// picture: a longer name elides.
+    /// picture; a longer name takes a second line where the tile has room for one, and elides otherwise.
     fn measure(&mut self, cx: &MeasureCx<'_, Self>) -> Vec2 {
         let picture = cx.face(blank_picture(self.aspect, self.thumb_size));
         match self.caption {
@@ -512,9 +512,16 @@ impl Component for GalleryTile<'_> {
             let run = TextRun::new(name.as_str())
                 .role(CAPTION)
                 .color(if self.selected { cx.style.caption_current } else { cx.style.caption })
-                .align(HAlign::Center)
-                .elide();
-            let _ = ui.draw().text(rect, &run);
+                .align(HAlign::Center);
+            // A name wider than the picture wraps onto a second line when the tile has room for it (a tile is as high
+            // as the strip), so a name in a language that writes without spaces (Japanese フェード) stays readable
+            // where one line would cut it to its first character; a name past two lines, or a tile without the room,
+            // elides on one.
+            let draw = ui.draw();
+            let line = draw.layout(&TextRun::new("Ag").role(CAPTION), f32::INFINITY).size().y;
+            let wrapped = draw.layout(&run.clone().wrap(Wrap::Wrap), rect.width()).size().y;
+            let wraps = wrapped <= (2.0 * line).min(rect.height()) + 0.5;
+            let _ = draw.text(rect, &run.wrap(if wraps { Wrap::Wrap } else { Wrap::Elide }));
         }
     }
 
