@@ -449,6 +449,11 @@ fn run_color(selected: bool, style: &GalleryTileStyle) -> StyleColor {
     if selected { style.caption_current } else { style.caption }
 }
 
+/// Whether `c` is of a script that writes without spaces between words: kana, CJK ideographs, fullwidth forms.
+fn unspaced_script(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF00}'..='\u{FFEF}')
+}
+
 /// Characters a line doesn't start with: the prolonged sound mark, small kana, closing brackets and punctuation.
 const NO_LINE_START: &str = "ーッっャュョァィゥェォヵヶゃゅょぁぃぅぇぉゎヮ、。，．・：；？！）」』】〕〉》’”ゝゞヽヾ々)]},.!?:;";
 /// Characters a line doesn't end with: opening brackets.
@@ -548,14 +553,18 @@ impl Component for GalleryTile<'_> {
             let line = draw.layout(&TextRun::new("Ag").role(CAPTION), f32::INFINITY).size().y;
             let fits = |text: &str| draw.layout(&TextRun::new(text).role(CAPTION), f32::INFINITY).size().x <= rect.width() + 0.5;
             let two_lines = rect.height() + 0.5 >= 2.0 * line;
-            // A name without spaces breaks where its two halves fit and the break keeps the line-break rules of the
-            // scripts that write that way (no line starts with ー or a small kana); one with spaces breaks at them.
-            let split = (two_lines && !fits(name.as_str())).then(|| unspaced_break(name.as_str(), &fits)).flatten();
+            // A Japanese or Chinese name, which has no spaces, breaks where its two halves fit and the break keeps
+            // the line-break rules (no line starts with ー or a small kana); where no such break fits, anywhere, since
+            // two lines read better than its first character. A name with spaces breaks at them. A single Latin word
+            // elides rather than split.
+            let text = name.as_str();
+            let unspaced = text.chars().any(unspaced_script) && !text.contains(' ');
+            let split = (two_lines && unspaced && !fits(text)).then(|| unspaced_break(text, &fits)).flatten();
             let run = match split {
                 Some(lines) => TextRun::new(lines).role(CAPTION).color(run_color(self.selected, cx.style)).align(HAlign::Center),
                 None => {
                     let wrapped = draw.layout(&run.clone().wrap(Wrap::Wrap), rect.width()).size().y;
-                    let wraps = two_lines && name.as_str().contains(' ') && wrapped <= 2.0 * line + 0.5;
+                    let wraps = two_lines && (unspaced || text.contains(' ')) && wrapped <= 2.0 * line + 0.5;
                     run.wrap(if wraps { Wrap::Wrap } else { Wrap::Elide })
                 }
             };

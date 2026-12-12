@@ -350,4 +350,7 @@ fn a_caption_wider_than_its_tile_wraps_onto_a_second_line() {
     assert!(tile.expand(0.5).contains_rect(wrapped), "the wrapped name {wrapped:?} stays inside its tile {tile:?}");
     let (_, long) = rect_of("A name far too long for any two lines of a gallery tile");
     assert!(long.height() < 1.5 * line.height(), "a name past two lines elides on one: {long:?} against {line:?}");
+    // A single Latin word is not split: it elides.
+    let (_, word) = rect_of("Meadowlands");
+    assert!(word.height() < 1.5 * line.height(), "a single word too wide elides on one line: {word:?} against {line:?}");
 }
