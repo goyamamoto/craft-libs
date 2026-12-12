@@ -444,6 +444,33 @@ impl<'a> GalleryTile<'a> {
 /// The caption's type role.
 const CAPTION: TypeRole = TypeRole::Caption;
 
+/// The caption's ink: on the current tile's fill, or plain.
+fn run_color(selected: bool, style: &GalleryTileStyle) -> StyleColor {
+    if selected { style.caption_current } else { style.caption }
+}
+
+/// Characters a line doesn't start with: the prolonged sound mark, small kana, closing brackets and punctuation.
+const NO_LINE_START: &str = "ーッっャュョァィゥェォヵヶゃゅょぁぃぅぇぉゎヮ、。，．・：；？！）」』】〕〉》’”ゝゞヽヾ々)]},.!?:;";
+/// Characters a line doesn't end with: opening brackets.
+const NO_LINE_END: &str = "（「『【〔〈《‘“([{";
+
+/// `name`, which has no spaces, on two lines that each `fit`, broken as near its middle as the line-break rules allow;
+/// `None` when no break fits or `name` has spaces.
+fn unspaced_break(name: &str, fits: &dyn Fn(&str) -> bool) -> Option<String> {
+    if name.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let mut breaks: Vec<usize> = (1..chars.len()).collect();
+    // Nearest the middle first; of two as near, the one with the longer first line.
+    breaks.sort_by_key(|&at| ((2 * at).abs_diff(chars.len()), std::cmp::Reverse(at)));
+    breaks.into_iter().find_map(|at| {
+        let (first, second): (String, String) = (chars[..at].iter().collect(), chars[at..].iter().collect());
+        let allowed = !NO_LINE_START.contains(chars[at]) && !NO_LINE_END.contains(chars[at - 1]);
+        (allowed && fits(&first) && fits(&second)).then(|| format!("{first}\n{second}"))
+    })
+}
+
 impl Component for GalleryTile<'_> {
     const DISABLED: DisabledLook = DisabledLook::Faded;
     const ROLE: Role = Role::IMAGE;
@@ -519,9 +546,20 @@ impl Component for GalleryTile<'_> {
             // elides on one.
             let draw = ui.draw();
             let line = draw.layout(&TextRun::new("Ag").role(CAPTION), f32::INFINITY).size().y;
-            let wrapped = draw.layout(&run.clone().wrap(Wrap::Wrap), rect.width()).size().y;
-            let wraps = wrapped <= (2.0 * line).min(rect.height()) + 0.5;
-            let _ = draw.text(rect, &run.wrap(if wraps { Wrap::Wrap } else { Wrap::Elide }));
+            let fits = |text: &str| draw.layout(&TextRun::new(text).role(CAPTION), f32::INFINITY).size().x <= rect.width() + 0.5;
+            let two_lines = rect.height() + 0.5 >= 2.0 * line;
+            // A name without spaces breaks where its two halves fit and the break keeps the line-break rules of the
+            // scripts that write that way (no line starts with ー or a small kana); one with spaces breaks at them.
+            let split = (two_lines && !fits(name.as_str())).then(|| unspaced_break(name.as_str(), &fits)).flatten();
+            let run = match split {
+                Some(lines) => TextRun::new(lines).role(CAPTION).color(run_color(self.selected, cx.style)).align(HAlign::Center),
+                None => {
+                    let wrapped = draw.layout(&run.clone().wrap(Wrap::Wrap), rect.width()).size().y;
+                    let wraps = two_lines && name.as_str().contains(' ') && wrapped <= 2.0 * line + 0.5;
+                    run.wrap(if wraps { Wrap::Wrap } else { Wrap::Elide })
+                }
+            };
+            let _ = draw.text(rect, &run);
         }
     }
 
@@ -784,5 +822,31 @@ impl<K: Clone + Eq + Hash + Send + Sync + 'static> Component for Gallery<'_, K> 
             Some(ContextMenuRequest::new(item.key.clone(), self.laid.get(at)?.left_bottom()))
         });
         GalleryOutput { picked: self.picked, menu, response: cx.response.clone() }
+    }
+}
+
+#[cfg(test)]
+mod caption_tests {
+    use super::unspaced_break;
+
+    /// Lines of at most `n` characters fit.
+    fn up_to(n: usize) -> impl Fn(&str) -> bool {
+        move |line: &str| line.chars().count() <= n
+    }
+
+    #[test]
+    fn an_unspaced_name_breaks_near_its_middle_where_no_line_starts_with_a_mark_that_cannot() {
+        // フェ|ード would start a line with ー, and カ|ット with a small ッ: the break moves past them.
+        assert_eq!(unspaced_break("フェード", &up_to(3)).as_deref(), Some("フェー\nド"));
+        assert_eq!(unspaced_break("カット", &up_to(2)).as_deref(), Some("カッ\nト"));
+        assert_eq!(unspaced_break("フロートイン", &up_to(4)).as_deref(), Some("フロー\nトイン"));
+        // An opening bracket stays with what it opens.
+        assert_eq!(unspaced_break("あ「いう", &up_to(3)).as_deref(), Some("あ「い\nう"), "no line ends with 「");
+    }
+
+    #[test]
+    fn a_name_with_spaces_or_no_fitting_break_is_left_to_the_other_rules() {
+        assert_eq!(unspaced_break("Fly In", &up_to(3)), None);
+        assert_eq!(unspaced_break("フェード", &up_to(1)), None);
     }
 }
