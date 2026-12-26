@@ -11,6 +11,17 @@ pub(crate) fn digit(c: char) -> Option<u32> {
     DIGIT_BLOCKS.iter().find_map(|&zero| (zero..zero + 10).contains(&(c as u32)).then(|| c as u32 - zero))
 }
 
+/// `text` without white space, its full-width forms as the ASCII they widen: an East Asian input method types `１．５ｃｍ`
+/// for 1.5cm.
+fn narrow(text: &str) -> Vec<char> {
+    const FULL_WIDTH: std::ops::RangeInclusive<char> = '\u{FF01}'..='\u{FF5E}';
+    const OFFSET: u32 = 0xFEE0;
+    text.chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| if FULL_WIDTH.contains(&c) { char::from_u32(c as u32 - OFFSET).unwrap_or(c) } else { c })
+        .collect()
+}
+
 /// Whether `c` can be part of a unit spelling: a letter or a symbol that stands for a unit (`%`, `°`). `×` is the
 /// product sign, never part of a unit.
 fn is_unit_char(c: char) -> bool {
@@ -126,7 +137,7 @@ impl Reader {
     /// The value of `text` and the tag of the unit its last quantity named (`None` for a bare number or an untagged
     /// unit).
     pub fn read_tagged(&self, text: &str, start: Option<f64>) -> Result<(f64, Option<u32>), NotAValue> {
-        let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let chars = narrow(text);
         let mut parse = Parse { reader: self, chars: &chars, at: 0, tag: None };
         let value = match (chars.first(), start) {
             (Some('+' | '*' | '/'), Some(start)) => parse.expr_from(start)?,
@@ -138,7 +149,7 @@ impl Reader {
     /// The fraction a lone percentage writes (`50%` is 0.5): a number and `%`, with no sign, unit or operator;
     /// `None` for any other text.
     pub fn share(&self, text: &str) -> Option<f64> {
-        let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let chars = narrow(text);
         let number = chars.strip_suffix(&['%'])?;
         let mut parse = Parse { reader: self, chars: number, at: 0, tag: None };
         let value = parse.number().ok()?;
@@ -317,6 +328,9 @@ mod tests {
         assert_eq!(reader.read("+5", Some(10.0)), Ok(15.0));
         assert_eq!(reader.read("*2", Some(10.0)), Ok(20.0));
         assert_eq!(reader.read("٣٤", None), Ok(34.0), "Arabic-Indic digits");
+        let metric = Reader::new().unit("cm", 2.0);
+        assert_eq!(metric.read("１．５ｃｍ", None), Ok(3.0), "full-width digits, point and unit");
+        assert_eq!(metric.read("－（２＋３）", None), Ok(-5.0), "full-width signs");
         let symbols = Reader::new().unit("%", 1.0).unit("°", 1.0);
         assert_eq!(symbols.read("12 %", None), Ok(12.0), "a symbol spelling after a space");
         assert_eq!(symbols.read("12°", None), Ok(12.0));
