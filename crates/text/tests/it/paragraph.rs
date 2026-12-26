@@ -3,7 +3,7 @@
 
 use craft_behavior::{Mixed, Proposal};
 use craft_text::ui::character::{
-    AsianTypography, LineBreakOptions, ParagraphControls, ParagraphDialog, ParagraphFormat, ParagraphTab, ParagraphValues,
+    AsianTypography, CharacterAlign, LineBreakOptions, ParagraphControls, ParagraphDialog, ParagraphFormat, ParagraphTab, ParagraphValues,
 };
 use craft_ui::buttons::Button;
 use craft_ui::contract::{Props as _, Show as _, ShowContainer as _};
@@ -48,6 +48,40 @@ fn word_paragraph_tabs_leave_mixed_boxes_unset_until_clicked() {
     assert_eq!(breaks.keep_with_next, Some(true));
     assert_eq!(breaks.widow_control, None, "a box left alone stays unset");
     assert_eq!(answer.format.asian.expect("the page is answered").kinsoku, None);
+}
+
+/// PowerPoint's form with East Asian editing: two pages, the second with the line breaking boxes and Text alignment.
+#[trial]
+fn powerpoint_form_has_an_asian_typography_page_without_words_rows() {
+    let format = ParagraphFormat::default();
+    let mut plain = Fixture::new(move |ui| {
+        let _ = ParagraphDialog::new(format.clone()).show(ui, &DialogStack::default());
+    });
+    plain.idle(30);
+    assert!(plain.by_label("Asian Typography").is_none(), "without the options the form has one page");
+
+    let mut format = ParagraphFormat::default();
+    format.asian = Some(AsianTypography { overflow_punct: Some(true), ..AsianTypography::default() });
+    format.character_align = Some(Some(CharacterAlign::Center));
+    let dialog = Rc::new(RefCell::new(ParagraphDialog::new(format).held_ok()));
+    let shown = dialog.clone();
+    let mut fixture = Fixture::new(move |ui| {
+        let _ = shown.borrow_mut().show(ui, &DialogStack::default());
+    });
+    fixture.idle(30);
+    assert!(fixture.by_label("Line and Page Breaks").is_none(), "Word's page stays out of PowerPoint's form");
+    let asian = fixture.by_label("Asian Typography").expect("the Asian Typography tab is shown");
+    fixture.click(&asian).idle(4);
+    assert!(fixture.by_label("Text alignment").is_some());
+    assert!(fixture.by_label("Add space between Asian and Latin text").is_none(), "DrawingML has no such option");
+    let hanging = fixture.by_label("Allow hanging punctuation").expect("the box is shown");
+    fixture.click(&hanging).idle(4);
+
+    let ok = fixture.by_label("OK").expect("OK is shown");
+    fixture.click(&ok).idle(4);
+    let answer = dialog.borrow_mut().take_ok().expect("OK filed its answer").format;
+    assert_eq!(answer.asian.expect("the page is answered").overflow_punct, Some(false));
+    assert_eq!(answer.character_align, Some(Some(CharacterAlign::Center)));
 }
 
 /// "Don't add space between paragraphs of the same style" under the spacing rows: shown mixed for paragraphs that

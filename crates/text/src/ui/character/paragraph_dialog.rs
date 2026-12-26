@@ -101,6 +101,12 @@ craft_ui::words! {
         top_line_punct: "paragraphDialog.topLinePunct" = "Compress punctuation at the start of a line";
         auto_space_de: "paragraphDialog.autoSpaceDe" = "Add space between Asian and Latin text";
         auto_space_dn: "paragraphDialog.autoSpaceDn" = "Add space between Asian text and numbers";
+        text_alignment: "paragraphDialog.textAlignment" = "Text alignment";
+        align_auto: "paragraphDialog.alignAuto" = "Auto";
+        align_top: "paragraphDialog.alignTop" = "Top";
+        align_center: "paragraphDialog.alignCenter" = "Center";
+        align_baseline: "paragraphDialog.alignBaseline" = "Baseline";
+        align_bottom: "paragraphDialog.alignBottom" = "Bottom";
     }
 }
 
@@ -134,6 +140,23 @@ pub enum SpecialIndent {
     FirstLine,
     /// The other lines start `by` further in (the first line hangs).
     Hanging,
+}
+
+/// How characters of different sizes on one line line up (DrawingML's `fontAlgn`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub enum CharacterAlign {
+    /// The baseline in horizontal text, the center in vertical text.
+    #[default]
+    Auto,
+    /// The tops line up.
+    Top,
+    /// The centers line up.
+    Center,
+    /// The baselines line up.
+    Baseline,
+    /// The bottoms line up.
+    Bottom,
 }
 
 /// What a paragraph's spacing before or after counts, as DeckCraft keeps it (`spaceBeforeKind`
@@ -227,8 +250,12 @@ pub struct ParagraphFormat {
     pub contextual_spacing: Option<Option<bool>>,
     /// The Line and Page Breaks check boxes. `None` hides the page.
     pub breaks: Option<LineBreakOptions>,
-    /// The Asian Typography check boxes. `None` hides the page.
+    /// The Asian Typography check boxes. `None` hides the page. PowerPoint's form shows the line breaking ones.
     pub asian: Option<AsianTypography>,
+    /// How characters of different sizes line up, on the Asian Typography page of PowerPoint's form. The outer `None`
+    /// hides the row; `Some(None)` shows it empty, for paragraphs that differ.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "shown_or_hidden")]
+    pub character_align: Option<Option<CharacterAlign>>,
 }
 
 /// The Line and Page Breaks check boxes of Word's Paragraph dialog; `None` is a box whose paragraphs differ, shown
@@ -341,7 +368,8 @@ impl ParagraphDialog {
         }
     }
 
-    /// Opens the dialog on `tab`; Word's form with line-break and Asian typography options shows the three pages.
+    /// Opens the dialog on `tab`; Word's form with line-break and Asian typography options shows the three pages, and
+    /// PowerPoint's with Asian typography options shows Indents and Spacing and Asian Typography.
     #[must_use]
     pub fn tab(mut self, tab: ParagraphTab) -> Self {
         self.tab = tab;
@@ -641,21 +669,25 @@ impl ParagraphDialog {
         }
     }
 
-    /// Whether the dialog shows Word's three pages.
-    fn paged(&self) -> bool {
-        self.word && self.format.breaks.is_some() && self.format.asian.is_some()
+    /// The dialog's pages: Word's three, PowerPoint's two with East Asian editing, or Indents and Spacing alone.
+    fn pages(&self) -> &'static [ParagraphTab] {
+        match (self.word, self.format.breaks.is_some(), self.format.asian.is_some()) {
+            (true, true, true) => &[ParagraphTab::IndentsAndSpacing, ParagraphTab::LineAndPageBreaks, ParagraphTab::AsianTypography],
+            (false, _, true) => &[ParagraphTab::IndentsAndSpacing, ParagraphTab::AsianTypography],
+            _ => &[ParagraphTab::IndentsAndSpacing],
+        }
     }
 
     fn body(&mut self, ui: &mut Ui, scope: &Scope<'_>, valid: &Cell<bool>) {
         let words = scope.words;
         valid.set(true);
-        let paged = self.paged();
-        if paged {
-            self.tab_strip(ui, words);
+        let pages = self.pages();
+        if pages.len() > 1 {
+            self.tab_strip(ui, words, pages);
         }
         match self.tab {
-            ParagraphTab::LineAndPageBreaks if paged => self.breaks_page(ui, words),
-            ParagraphTab::AsianTypography if paged => self.asian_page(ui, words),
+            ParagraphTab::LineAndPageBreaks if pages.contains(&self.tab) => self.breaks_page(ui, words),
+            ParagraphTab::AsianTypography if pages.contains(&self.tab) => self.asian_page(ui, words),
             _ => self.indents_page(ui, scope, valid),
         }
         if !self.out_of_range().is_empty() {
@@ -681,12 +713,18 @@ impl ParagraphDialog {
         });
     }
 
-    fn tab_strip(&mut self, ui: &mut Ui, words: &ParagraphDialogWords) {
-        let tabs = [
-            (ParagraphTab::IndentsAndSpacing, words.indents_and_spacing.as_str().to_owned()),
-            (ParagraphTab::LineAndPageBreaks, words.line_and_page_breaks.as_str().to_owned()),
-            (ParagraphTab::AsianTypography, words.asian_typography.as_str().to_owned()),
-        ];
+    fn tab_strip(&mut self, ui: &mut Ui, words: &ParagraphDialogWords, pages: &[ParagraphTab]) {
+        let tabs: Vec<(ParagraphTab, String)> = pages
+            .iter()
+            .map(|page| {
+                let label = match page {
+                    ParagraphTab::IndentsAndSpacing => &words.indents_and_spacing,
+                    ParagraphTab::LineAndPageBreaks => &words.line_and_page_breaks,
+                    ParagraphTab::AsianTypography => &words.asian_typography,
+                };
+                (*page, label.as_str().to_owned())
+            })
+            .collect();
         let source = keyed(&tabs[..], |tab: &(ParagraphTab, String)| tab.0).with_text(|tab| Cow::Borrowed(tab.1.as_str()));
         let strip = TabStrip::new(words.title.clone()).kind(TabKind::Text).shown(self.tab).natural_height(true);
         let out = strip
@@ -750,11 +788,34 @@ impl ParagraphDialog {
             toggle(ui, &words.word_wrap, &mut asian.word_wrap);
             toggle(ui, &words.overflow_punct, &mut asian.overflow_punct);
         });
+        if !self.word {
+            self.character_align(ui, words);
+            return;
+        }
         GroupBox::new(words.character_spacing.clone(), None).show(ui, |ui, _| {
             toggle(ui, &words.top_line_punct, &mut asian.top_line_punct);
             toggle(ui, &words.auto_space_de, &mut asian.auto_space_de);
             toggle(ui, &words.auto_space_dn, &mut asian.auto_space_dn);
         });
+    }
+
+    fn character_align(&mut self, ui: &mut Ui, words: &ParagraphDialogWords) {
+        let Some(current) = self.format.character_align else { return };
+        let entries = [
+            Entry::new(CharacterAlign::Auto, words.align_auto.clone()),
+            Entry::new(CharacterAlign::Top, words.align_top.clone()),
+            Entry::new(CharacterAlign::Center, words.align_center.clone()),
+            Entry::new(CharacterAlign::Baseline, words.align_baseline.clone()),
+            Entry::new(CharacterAlign::Bottom, words.align_bottom.clone()),
+        ];
+        let shown = current.map_or(Mixed::Mixed, Mixed::Same);
+        let picked = Field::new(words.text_alignment.clone())
+            .show(ui, |ui, _| Select::new(words.text_alignment.clone(), Bind::given(shown), &entries).show(ui).value().copied())
+            .inner
+            .flatten();
+        if let Some(align) = picked {
+            self.format.character_align = Some(Some(align));
+        }
     }
 
     fn alignment(&mut self, ui: &mut Ui, words: &ParagraphDialogWords) {
